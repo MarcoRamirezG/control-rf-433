@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Control RF remoto</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #111; color: #eee; margin: 0 auto;
+    padding: max(24px, env(safe-area-inset-top)) 20px 24px;
+    max-width: 460px;
+  }
+  h1 { font-size: 24px; text-align: center; margin: 16px 0 24px; }
+  #estado { text-align: center; padding: 12px; margin-bottom: 16px; border-radius: 12px; background: #1d1d1d; font-size: 15px; font-weight: 600; }
+  .ok { color: #5ce5a0; }
+  .err { color: #ff8989; }
+  .wait { color: #ffd080; }
+  .cmd { width: 100%; min-height: 100px; padding: 24px 16px; margin: 0 0 16px; border: 0; border-radius: 16px; font: inherit; font-size: 24px; font-weight: 750; cursor: pointer; touch-action: manipulation; }
+  .arm { background: #d44949; color: white; }
+  .disarm { background: #2ad17a; color: #072717; }
+  .cmd:disabled { background: #292929; color: #8d8d8d; cursor: not-allowed; }
+  .cmd:not(:disabled):active { transform: scale(.98); }
+  .cmd:focus-visible { outline: 3px solid #b4d6ff; outline-offset: 4px; }
+  #mensaje { min-height: 24px; text-align: center; font-size: 14px; color: #c5c5c5; }
+  .aviso { margin: 24px 0 0; color: #a5a5a5; text-align: center; font-size: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<h1>Control RF 433 MHz</h1>
+<div id="estado" class="wait" role="status" aria-live="polite">Conectando...</div>
+<button type="button" class="cmd arm" data-cmd="b1" disabled>Armado</button>
+<button type="button" class="cmd disarm" data-cmd="b2" disabled>Desarmado</button>
+<div id="mensaje" role="status" aria-live="polite"></div>
+<p class="aviso">Broker público: solo para pruebas. No utilizar para proteger una alarma real.</p>
+
+<script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var BROKER = "wss://broker.hivemq.com:8884/mqtt";
+  var TOPICO = "marco_rf_7k3x/boton";
+  var cliente = null;
+  var estado = document.getElementById("estado");
+  var mensaje = document.getElementById("mensaje");
+  var botones = document.querySelectorAll(".cmd");
+
+  function setEstado(texto, clase) {
+    estado.textContent = texto;
+    estado.className = clase;
+  }
+
+  function habilitar(conectado) {
+    botones.forEach(function (boton) {
+      boton.disabled = !conectado;
+    });
+  }
+
+  function conectar() {
+    if (typeof mqtt === "undefined") {
+      setEstado("Error al cargar MQTT", "err");
+      mensaje.textContent = "Revisa tu conexión a internet y vuelve a abrir el archivo.";
+      return;
+    }
+    try {
+      cliente = mqtt.connect(BROKER, {
+        clean: true,
+        reconnectPeriod: 3000,
+        connectTimeout: 10000,
+        queueQoSZero: false
+      });
+
+      cliente.on("connect", function () {
+        setEstado("Conectado", "ok");
+        habilitar(true);
+      });
+      cliente.on("reconnect", function () {
+        setEstado("Reconectando...", "wait");
+        habilitar(false);
+      });
+      cliente.on("close", function () {
+        setEstado("Desconectado; reintentando...", "wait");
+        habilitar(false);
+      });
+      cliente.on("offline", function () {
+        setEstado("Sin conexión", "err");
+        habilitar(false);
+      });
+      cliente.on("error", function () {
+        setEstado("Error de conexión", "err");
+        habilitar(false);
+      });
+    } catch (error) {
+      setEstado("No se pudo conectar", "err");
+      habilitar(false);
+    }
+  }
+
+  botones.forEach(function (boton) {
+    boton.addEventListener("click", function () {
+      if (!cliente || !cliente.connected) {
+        mensaje.textContent = "Control desconectado. Intenta nuevamente.";
+        return;
+      }
+      var comando = boton.getAttribute("data-cmd");
+      var nombre = boton.textContent.trim();
+      mensaje.textContent = "Enviando " + nombre + "...";
+      cliente.publish(TOPICO, comando, { qos: 0, retain: false }, function (error) {
+        mensaje.textContent = error
+          ? "No se pudo enviar " + nombre + "."
+          : "Comando enviado: " + nombre + ".";
+      });
+    });
+  });
+  conectar();
+})();
+</script>
+</body>
+</html>
